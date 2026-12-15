@@ -629,7 +629,9 @@ hr {
   border-top: 1px solid $border;
 }
 
-nav a ~ a + a {
+nav a ~ a + a,
+nav details.menu + a,
+nav details.menu + details.menu {
   border-left: 1px solid $border;
   padding-left: 0.5em;
   margin-left: 0.5em;
@@ -746,6 +748,61 @@ details > :not(summary) {
 
 summary::-webkit-details-marker {
   color: $text-main;
+}
+
+/* dropdown menu in the nav bar: reset the generic details/summary card styling */
+nav details.menu {
+  display: inline-block;
+  position: relative;
+  background: none;
+  border: none;
+  border-radius: 0;
+  overflow: visible;
+  padding: 0;
+  margin: 0;
+}
+
+nav details.menu[open] {
+  padding: 0;
+}
+
+nav details.menu summary {
+  display: inline;
+  background: none;
+  color: $links;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  user-select: none;
+}
+
+nav details.menu[open] summary {
+  margin-bottom: 0;
+}
+
+nav details.menu summary::-webkit-details-marker {
+  display: none;
+}
+
+nav details.menu > div {
+  position: absolute;
+  right: 0;
+  top: 100%;
+  z-index: 10;
+  background: $background-alt;
+  border: 1px solid $border;
+  border-radius: 6px;
+  padding: 0.25em 0.75em;
+  margin-top: 0.25em;
+  text-align: left;
+  white-space: nowrap;
+}
+
+nav details.menu > div a {
+  display: block;
+  border: none;
+  margin: 0;
+  padding: 0.25em 0;
 }
 
 dialog {
