@@ -6,7 +6,7 @@ tags: scala, probabilistic data structures, big data
 
 ([previous article on Theta sketches](2023-03-30-count-distinct-at-scale-II.html))
 
-In part 3 of this series I'll be going into the `Compressed Probability Sketch` which allows us to store cardinality estimates in a way that's much smaller than HyperLogLog.
+In part 3 of this series I'll be going into the `Compressed Probabilistic Counting` sketch which allows us to store cardinality estimates in a way that's much smaller than HyperLogLog.
 
 ## Base Components
 
@@ -95,56 +95,9 @@ We can see it in action, close to exact for small streams:
 
 ```scala
 val small = SimpleCpc.fromItems((0 until 100).map(_.toString))
-// small: SimpleCpc = SimpleCpc(
-//   grid = Vector(
-//     Vector(
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-// ...
+```
+
+```scala
 small.estimate
 // res0: Double = 98.55089993132889
 ```
@@ -207,107 +160,10 @@ We can check it round-trips losslessly:
 
 ```scala
 val big        = SimpleCpc.fromItems((0 until 10000).map(_.toString))
-// big: SimpleCpc = SimpleCpc(
-//   grid = Vector(
-//     Vector(
-//       true,
-//       true,
-//       true,
-//       true,
-//       false,
-//       false,
-//       true,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-// ...
 val compressed = compress(big)
-// compressed: CompressedCpc = CompressedCpc(
-//   windowStart = 0,
-//   window = Vector(
-//     Bytes(underlying = ByteVector(1 bytes, 0xf2), size = 8L),
-//     Bytes(underlying = ByteVector(1 bytes, 0xc0), size = 8L),
-//     Bytes(underlying = ByteVector(1 bytes, 0xa0), size = 8L),
-//     Bytes(underlying = ByteVector(1 bytes, 0xf0), size = 8L),
-//     Bytes(underlying = ByteVector(1 bytes, 0xe0), size = 8L),
-//     Bytes(underlying = ByteVector(1 bytes, 0xe0), size = 8L),
-//     Bytes(underlying = ByteVector(1 bytes, 0xf2), size = 8L),
-//     Bytes(underlying = ByteVector(1 bytes, 0xf0), size = 8L),
-//     Bytes(underlying = ByteVector(1 bytes, 0xc8), size = 8L),
-//     Bytes(underlying = ByteVector(1 bytes, 0xa8), size = 8L),
-//     Bytes(underlying = ByteVector(1 bytes, 0xe0), size = 8L),
-//     Bytes(underlying = ByteVector(1 bytes, 0xf0), size = 8L),
-//     Bytes(underlying = ByteVector(1 bytes, 0xc0), size = 8L),
-//     Bytes(underlying = ByteVector(1 bytes, 0xf0), size = 8L),
-//     Bytes(underlying = ByteVector(1 bytes, 0xc1), size = 8L),
-//     Bytes(underlying = ByteVector(1 bytes, 0xe0), size = 8L),
-//     Bytes(underlying = ByteVector(1 bytes, 0xe0), size = 8L),
-//     Bytes(underlying = ByteVector(1 bytes, 0xf4), size = 8L),
-//     Bytes(underlying = ByteVector(1 bytes, 0xf8), size = 8L),
-//     Bytes(underlying = ByteVector(1 bytes, 0xc0), size = 8L),
-//     Bytes(underlying = ByteVector(1 bytes, 0xc8), size = 8L),
-//     Bytes(underlying = ByteVector(1 bytes, 0xd0), size = 8L),
-//     Bytes(underlying = ByteVector(1 bytes, 0xf0), size = 8L),
-//     Bytes(underlying = ByteVector(1 bytes, 0xa0), size = 8L),
-//     Bytes(underlying = ByteVector(1 bytes, 0xf0), size = 8L),
-//     Bytes(underlying = ByteVector(1 bytes, 0xe0), size = 8L),
-//     Bytes(underlying = ByteVector(1 bytes, 0xe0), size = 8L),
-//     Bytes(underlying = ByteVector(1 bytes, 0xd0), size = 8L),
-//     Bytes(underlying = ByteVector(1 bytes, 0xf0), size = 8L),
-//     Bytes(underlying = ByteVector(1 bytes, 0xe0), size = 8L),
-//     Bytes(underlying = ByteVector(1 bytes, 0xdc), size = 8L),
-//     Bytes(underlying = ByteVector(1 bytes, 0xf0), size = 8L),
-//     Bytes(underlying = ByteVector(1 bytes, 0xe0), size = 8L),
-//     Bytes(underlying = ByteVector(1 bytes, 0xc0), size = 8L),
-//     Bytes(underlying = ByteVector(1 bytes, 0xc0), size = 8L),
-//     Bytes(underlying = ByteVector(1 bytes, 0xf0), size = 8L),
-//     Bytes(underlying = ByteVector(1 bytes, 0xc4), size = 8L),
-//     Bytes(underlying = ByteVector(1 bytes, 0xf0), size = 8L),
-//     Bytes(underlying = ByteVector(1 bytes, 0xf0), size = 8L),
-//     Bytes(underlying = ByteVector(1 bytes, 0xc8), size = 8L),
-//     Bytes(underlying = ByteVector(1 bytes, 0xf0), size = 8L),
-//     Bytes(underlying = ByteVector(1 bytes, 0xe0), size = 8L),
-//     Bytes(underlying = ByteVector(1 bytes, 0xe0), size = 8L),
-//     Bytes(underlying = ByteVector(1 bytes, 0xa0), size = 8L),
-//     Bytes(underlying = ByteVector(1 bytes, 0xc0), size = 8L),
-//     Bytes(underlying = ByteVector(1 bytes, 0xd0), size = 8L),
-// ...
+```
+
+```scala
 decompress(compressed) == big.grid
 // res1: Boolean = true
 compressed.windowStart
@@ -317,20 +173,27 @@ compressed.windowStart
 And the payoff, `(items, collected cells, window start, surprises, compressed bytes)` — the collected cells grow with `log(n)` while the compressed size stays roughly flat:
 
 ```scala
-def compressedBytes(c: CompressedCpc): Int =
-  1 + c.window.size + c.surprising.size * 4 // windowStart + one byte per row + 4 bytes per surprise
+import squants.information._
+
+// Turn a data size into something friendly for a human
+def humanize(input: Information): Information =
+  input.in(List(Bytes, Kilobytes, Megabytes, Gigabytes)
+    .findLast(unit => unit(1) < input).getOrElse(Bits)).rounded(2)
+
+def compressedBytes(c: CompressedCpc): Information =
+  Bytes(1 + c.window.size + c.surprising.size * 4) // windowStart + one byte per row + 4 bytes per surprise
 
 (4 to 6).map { power =>
   val n      = Math.pow(10, power).toInt
   val sketch = SimpleCpc.fromItems((0 until n).map(_.toString))
   val packed = compress(sketch)
   val cells  = sketch.grid.map(_.count(identity)).sum
-  (n, cells, packed.windowStart, packed.surprising.size, compressedBytes(packed))
+  (n, cells, packed.windowStart, packed.surprising.size, humanize(compressedBytes(packed)))
 }
-// res3: IndexedSeq[(Int, Int, Int, Int, Int)] = Vector(
-//   (10000, 3749, 0, 42, 1193),
-//   (100000, 7116, 3, 43, 1197),
-//   (1000000, 10530, 7, 24, 1121)
+// res3: IndexedSeq[(Int, Int, Int, Int, Information)] = Vector(
+//   (10000, 3749, 0, 42, 1.19 KB),
+//   (100000, 7116, 3, 43, 1.2 KB),
+//   (1000000, 10530, 7, 24, 1.12 KB)
 // )
 ```
 
@@ -399,210 +262,12 @@ Both estimators agree to within their error constants, ICON is just the one that
 
 ```scala
 val allItems = (0 until 1000).map(_.toString)
-// allItems: IndexedSeq[String] = Vector(
-//   "0",
-//   "1",
-//   "2",
-//   "3",
-//   "4",
-//   "5",
-//   "6",
-//   "7",
-//   "8",
-//   "9",
-//   "10",
-//   "11",
-//   "12",
-//   "13",
-//   "14",
-//   "15",
-//   "16",
-//   "17",
-//   "18",
-//   "19",
-//   "20",
-//   "21",
-//   "22",
-//   "23",
-//   "24",
-//   "25",
-//   "26",
-//   "27",
-//   "28",
-//   "29",
-//   "30",
-//   "31",
-//   "32",
-//   "33",
-//   "34",
-//   "35",
-//   "36",
-//   "37",
-//   "38",
-//   "39",
-//   "40",
-//   "41",
-//   "42",
-//   "43",
-//   "44",
-//   "45",
-//   "46",
-//   "47",
-// ...
 val left     = SimpleCpc.fromItems(allItems.zipWithIndex.collect { case (s, i) if i % 2 == 0 => s })
-// left: SimpleCpc = SimpleCpc(
-//   grid = Vector(
-//     Vector(
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-// ...
 val right    = SimpleCpc.fromItems(allItems.zipWithIndex.collect { case (s, i) if i % 2 == 1 => s })
-// right: SimpleCpc = SimpleCpc(
-//   grid = Vector(
-//     Vector(
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-// ...
 val merged   = merge(left, right)
-// merged: SimpleCpc = SimpleCpc(
-//   grid = Vector(
-//     Vector(
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-//       false,
-// ...
+```
 
+```scala
 left.estimate
 // res4: Double = 491.0427559925227
 right.estimate

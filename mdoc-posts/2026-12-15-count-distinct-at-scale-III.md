@@ -6,7 +6,7 @@ tags: scala, probabilistic data structures, big data
 
 ([previous article on Theta sketches](2023-03-30-count-distinct-at-scale-II.html))
 
-In part 3 of this series I'll be going into the `Compressed Probability Sketch` which allows us to store cardinality estimates in a way that's much smaller than HyperLogLog.
+In part 3 of this series I'll be going into the `Compressed Probabilistic Counting` sketch which allows us to store cardinality estimates in a way that's much smaller than HyperLogLog.
 
 ## Base Components
 
@@ -90,8 +90,11 @@ object SimpleCpc {
 
 We can see it in action, close to exact for small streams:
 
-```scala mdoc
+```scala mdoc:silent
 val small = SimpleCpc.fromItems((0 until 100).map(_.toString))
+```
+
+```scala mdoc
 small.estimate
 ```
 
@@ -150,25 +153,35 @@ def decompress(c: CompressedCpc): CouponGrid =
 
 We can check it round-trips losslessly:
 
-```scala mdoc
+```scala mdoc:silent
 val big        = SimpleCpc.fromItems((0 until 10000).map(_.toString))
 val compressed = compress(big)
+```
+
+```scala mdoc
 decompress(compressed) == big.grid
 compressed.windowStart
 ```
 
-And the payoff, `(items, collected cells, window start, surprises, compressed bytes)` — the collected cells grow with `log(n)` while the compressed size stays roughly flat:
+And if we try using this, you'll see that even if we make some bigger sketches with more data in, they still all compress to around 1.1-1.2 KB:
 
 ```scala mdoc
-def compressedBytes(c: CompressedCpc): Int =
-  1 + c.window.size + c.surprising.size * 4 // windowStart + one byte per row + 4 bytes per surprise
+import squants.information._
+
+// Turn a data size into something friendly for a human
+def humanize(input: Information): Information =
+  input.in(List(Bytes, Kilobytes, Megabytes, Gigabytes)
+    .findLast(unit => unit(1) < input).getOrElse(Bits)).rounded(2)
+
+def compressedBytes(c: CompressedCpc): Information =
+  Bytes(1 + c.window.size + c.surprising.size * 4) // windowStart + one byte per row + 4 bytes per surprise
 
 (4 to 6).map { power =>
   val n      = Math.pow(10, power).toInt
   val sketch = SimpleCpc.fromItems((0 until n).map(_.toString))
   val packed = compress(sketch)
   val cells  = sketch.grid.map(_.count(identity)).sum
-  (n, cells, packed.windowStart, packed.surprising.size, compressedBytes(packed))
+  (n, cells, packed.windowStart, packed.surprising.size, humanize(compressedBytes(packed)))
 }
 ```
 
@@ -235,12 +248,14 @@ def iconEstimate(grid: CouponGrid): Double = {
 
 Both estimators agree to within their error constants, ICON is just the one that survives a merge:
 
-```scala mdoc
+```scala mdoc:silent
 val allItems = (0 until 1000).map(_.toString)
 val left     = SimpleCpc.fromItems(allItems.zipWithIndex.collect { case (s, i) if i % 2 == 0 => s })
 val right    = SimpleCpc.fromItems(allItems.zipWithIndex.collect { case (s, i) if i % 2 == 1 => s })
 val merged   = merge(left, right)
+```
 
+```scala mdoc
 left.estimate
 right.estimate
 left.estimate + right.estimate
