@@ -46,6 +46,7 @@ Sure it was annoying, but it made our product _better_.
 * Stick to onsistent terminology
   * Decide once if your documentation is british or american english
   * If you always capitalise SQL, it should always be capitalised, no exceptions
+* Every line should earn it's place, if the document achieves the goal with it gone, delete it
 
 ## Give me some side by sides
 
@@ -238,79 +239,44 @@ for gating individual tools by user.
 :::
 
 ::: {.column width="50%"}
-
 # Adding your MCP server to Claude Desktop
-
-This guide shows you how to connect an MCP (Model Context Protocol) server
-built with scala-mcp to Claude Desktop. There are two ways to do it, depending on which transport
-your server uses:
 
 | Your server uses | How Claude Desktop connects | Section |
 |------------------|-----------------------------|---------|
-| `mcp-stdio` | Runs your server as a subprocess, configured in `claude_desktop_config.json` | [Local stdio server](#local-stdio-server) |
-| `mcp-http4s` | Connects to your server's URL as a custom connector | [Remote HTTP connector](#remote-http-connector) |
+| `mcp-stdio` | Runs your server as a subprocess | [Local stdio server](#local-stdio-server) |
+| `mcp-http4s` | Connects to your server's URL | [Remote HTTP connector](#remote-http-connector) |
 
-If you don't have a server yet, the [quick start](https://andimiller.github.io/scala-mcp/getting-started/quick-start.html)
-walks you through building one.
+No server yet? Start with the [quick start](https://andimiller.github.io/scala-mcp/getting-started/quick-start.html).
 
 ## Local stdio server
 
-Claude Desktop launches stdio servers itself and talks to them over
-stdin/stdout. You give it a command to run in a config file.
-
 ### 1. Package your server
 
-Claude Desktop needs a single command it can execute. Pick one:
+Claude Desktop needs one executable command:
 
-**Fat JAR with sbt-assembly** — a fat JAR is a single JAR file holding your
-code and every dependency. Add a main class and assembly settings to your
-build, then:
+- **Fat JAR** — `sbt assembly`. With
+  `assembly / assemblyPrependShellScript := Some(sbtassembly.AssemblyPlugin.defaultShellScript)`
+  the output is directly executable.
+- **Scala Native binary** — `sbt myServerNative/nativeLink`. No JVM, fast startup.
 
-```bash
-sbt assembly
-```
-
-With `assemblyPrependShellScript` set (as the scala-mcp example servers do),
-the output is directly executable:
-
-```scala
-assembly / assemblyPrependShellScript := Some(sbtassembly.AssemblyPlugin.defaultShellScript)
-```
-
-**Scala Native binary** — if your server cross-builds for Native:
-
-```bash
-sbt myServerNative/nativeLink
-```
-
-This produces a self-contained binary with no JVM required and a fast
-startup time, which is a good fit for Claude Desktop since it starts the
-server on launch.
-
-> **Avoid `sbt run` here.** sbt prints build output to stdout, which
-> corrupts the MCP handshake. Always point Claude Desktop at a packaged
-> artifact.
+> **Don't use `sbt run`** — sbt prints build output to stdout, which
+> corrupts the MCP handshake.
 
 ### 2. Keep stdout clean
 
-On stdio, stdout belongs to the protocol. Anything else your server prints
-there will break the connection. `StdioTransport` handles this for the
-library's own messages, but make sure your logging goes to stderr — for
-example, configure your SLF4J backend with a stderr appender, or keep the
-no-op default:
+On stdio, stdout belongs to the protocol. Send your logs to stderr, or keep
+the no-op default:
 
 ```scala
 import net.andimiller.mcp.core.logging.NoOpLogging.given
 ```
 
-### 3. Edit the Claude Desktop config
+### 3. Register it
 
-1. Open Claude Desktop.
-2. Go to **Settings → Developer → Edit Config**. This opens (or creates)
-   `claude_desktop_config.json`:
-   - macOS: `~/Library/Application Support/Claude/claude_desktop_config.json`
-   - Windows: `%APPDATA%\Claude\claude_desktop_config.json`
-3. Add your server under the `mcpServers` key:
+**Settings → Developer → Edit Config** opens (or creates):
+
+- macOS: `~/Library/Application Support/Claude/claude_desktop_config.json`
+- Windows: `%APPDATA%\Claude\claude_desktop_config.json`
 
 ```json
 {
@@ -322,93 +288,48 @@ import net.andimiller.mcp.core.logging.NoOpLogging.given
 }
 ```
 
-If you built a plain fat JAR without the shell script prefix, run it through
-`java`:
+For a plain JAR use `"command": "java", "args": ["-jar", "/absolute/path/to/my-server.jar"]`.
 
-```json
-{
-  "mcpServers": {
-    "my-server": {
-      "command": "java",
-      "args": ["-jar", "/absolute/path/to/my-server.jar"]
-    }
-  }
-}
-```
-
-Use absolute paths — Claude Desktop does not run the command from your
-project directory, and it does not load your shell profile, so commands from
-your `PATH` may not resolve. You can pass environment variables with an
-`"env"` object next to `"command"` if your server needs them.
+Use absolute paths — Claude Desktop doesn't run from your project directory
+or load your shell profile. Pass environment variables with an `"env"`
+object.
 
 ### 4. Restart and verify
 
-1. Fully restart Claude Desktop (quit it, don't just close the window).
-2. Open a new chat and click the **connectors icon** (the sliders below the
-   message box). Your server should be listed with its tools.
-3. Ask Claude to use one of your tools to confirm the round trip works.
+Fully quit and reopen Claude Desktop. The connectors icon (sliders below the
+message box) should list your server — ask Claude to call a tool to confirm.
 
 ## Remote HTTP connector
 
-If your server uses `mcp-http4s`, Claude Desktop connects to it over the
-network as a **custom connector** — Claude's name for a remote MCP server
-you add by URL — instead of launching a subprocess.
+An `McpHttp` server serves MCP at `/mcp`. Put it behind HTTPS for anything
+beyond local testing, then:
 
-### 1. Run your server
+1. Go to **Settings → Connectors → Add custom connector**.
+2. Enter a name and the URL, e.g. `https://my-server.example.com/mcp`.
+3. Click **Add**. OAuth servers get a sign-in flow; unauthenticated servers
+   connect immediately.
 
-An `McpHttp` server serves the MCP endpoint at `/mcp`:
+Verify as above: new chat, connectors icon, enable it, tools appear.
 
-```scala
-McpHttp.basic[IO]
-  .name("my-server").version("1.0.0")
-  .port(port"8080")
-  .withTool(myTool)
-  .serve
-  .useForever
-```
-
-For anything beyond local testing, put it behind HTTPS — Claude's clients
-expect remote connectors to be reachable over a secure URL.
-
-### 2. Add the connector
-
-1. In Claude Desktop, go to **Settings → Connectors**.
-2. Click **Add custom connector**.
-3. Enter a name and your server's MCP URL, for example
-   `https://my-server.example.com/mcp`.
-4. Click **Add**. If your server requires OAuth, Claude walks you through
-   the sign-in flow; a server without auth connects immediately.
-
-> Custom connectors require a paid Claude plan (Pro, Max, Team, or
-> Enterprise). On Team and Enterprise plans an admin may need to enable
-> them for the organisation.
-
-### 3. Verify
-
-Open a new chat, click the connectors icon, and enable your connector. Its
-tools appear in the list, and you can toggle individual tools on or off.
+> Custom connectors need a paid Claude plan (Pro, Max, Team, Enterprise).
+> On Team/Enterprise an admin may need to enable them.
 
 ## Troubleshooting
 
-- **Server doesn't appear after a restart** — check the config file is
-  valid JSON and that the command path is absolute and executable.
-- **Server appears but immediately disconnects** — something is writing to
-  stdout. Check your logging configuration (see
-  [Keep stdout clean](#2-keep-stdout-clean)).
-- **Logs** — Claude Desktop writes MCP logs to
-  `~/Library/Logs/Claude/mcp*.log` on macOS and
-  `%APPDATA%\Claude\logs\` on Windows. Your server's stderr output lands
-  in the per-server `mcp-server-<name>.log` file, which makes it the best
-  place to look when a tool call fails.
-- **Slow startup warnings** — a JVM fat JAR can take a few seconds to
-  start. If Claude Desktop times out waiting for the handshake, prefer a
-  Scala Native binary.
+- **Not listed after restart** — invalid JSON in the config, or the command
+  path isn't absolute and executable.
+- **Connects then immediately drops** — something wrote to stdout; check
+  your logging.
+- **Logs** — macOS `~/Library/Logs/Claude/mcp*.log`, Windows
+  `%APPDATA%\Claude\logs\`. Your server's stderr lands in
+  `mcp-server-<name>.log`.
+- **Handshake timeout** — JVM startup is slow; use a Native binary.
 
 ## See also
 
-- [Quick start](https://andimiller.github.io/scala-mcp/getting-started/quick-start.html) — build the server this guide connects
-- [Server construction](https://andimiller.github.io/scala-mcp/getting-started/server-construction.html) — stdio and HTTP transports in detail
-- [Examples](https://andimiller.github.io/scala-mcp/examples/) — runnable servers with Claude client configs
+- [Quick start](https://andimiller.github.io/scala-mcp/getting-started/quick-start.html)
+- [Server construction](https://andimiller.github.io/scala-mcp/getting-started/server-construction.html)
+- [Examples](https://andimiller.github.io/scala-mcp/examples/)
 
 :::
 ::::
@@ -630,90 +551,62 @@ is up" from "handshake has run" whenever that distinction matters.
 
 # The MCP client connect flow
 
-This page explains what happens when an MCP (Model Context Protocol)
-client connects to a server —
-both at the protocol level and in terms of what scala-mcp's `McpClient`
-does for you. Read this if you want to understand what `.connect` actually
-does, or if you need to control the handshake yourself.
+What happens when an MCP client connects to a server — the protocol, and
+what scala-mcp's `.connect` does for you.
 
-## The flow at a glance
-
-Connecting has three phases. Every MCP client goes through them, whatever
-the transport:
+## Three phases
 
 ```
 Client                                Server
-  │                                     │
   │ 1. open transport                   │
   │────────────────────────────────────>│  (spawn subprocess / open HTTP)
-  │                                     │
   │ 2. initialize request               │
   │────────────────────────────────────>│
   │    initialize response              │
   │<────────────────────────────────────│
-  │                                     │
   │ 3. notifications/initialized        │
   │────────────────────────────────────>│
-  │                                     │
   │    ── session is live ──            │
-  │    tools/list, tools/call, ...      │
 ```
 
-1. **Open the transport.** For stdio this means spawning the server as a
-   subprocess and attaching to its stdin/stdout. For streamable HTTP it
-   means having an HTTP client pointed at the server's MCP endpoint.
-2. **The `initialize` handshake.** The client sends an `initialize`
-   request; the server replies with its identity and capabilities. All MCP
-   messages are JSON-RPC: JSON objects that name a method and carry its
-   parameters. The spec allows only one `initialize` per session.
-3. **The `initialized` notification.** The client sends
-   `notifications/initialized` to confirm it is ready. After this, both
-   sides can send normal requests and notifications.
+1. **Open the transport** — spawn the server as a subprocess (stdio), or
+   point an HTTP client at the server's MCP endpoint.
+2. **The `initialize` handshake** — the client sends a JSON-RPC
+   `initialize` request; the server replies with its identity and
+   capabilities. One `initialize` per session.
+3. **`notifications/initialized`** — the client confirms it's ready. Both
+   sides can now send requests and notifications.
 
 ## What the handshake exchanges
 
-The `initialize` request carries three things:
+The `initialize` request carries:
 
-- **`protocolVersion`** — the MCP spec version the client wants to speak.
-  scala-mcp defaults to `McpProtocol.DefaultVersion` (currently
-  `2025-11-25`). The server replies with the version it will actually use,
+- **`protocolVersion`** — defaults to `McpProtocol.DefaultVersion`
+  (`2025-11-25`). The server replies with the version it will actually use,
   which may be older.
-- **`clientInfo`** — the client's name and version, an `Implementation`.
-  Set it with `.withInfo(Implementation("my-client", "0.1.0"))`.
-- **`capabilities`** — what the client itself can do, a
-  `ClientCapabilities`. Declare `sampling`, `elicitation`, or `roots` here
-  only if you install a handler for them — see
-  [Client handlers](https://andimiller.github.io/scala-mcp/clients/client-handlers.html).
+- **`clientInfo`** — set with `.withInfo(Implementation("my-client", "0.1.0"))`.
+- **`capabilities`** — declare `sampling`, `elicitation`, or `roots` only if
+  you install a [handler](https://andimiller.github.io/scala-mcp/clients/client-handlers.html) for them.
 
-The response carries the mirror image: `serverInfo`, the server's
-`capabilities` (does it have tools? resources? does it support
-subscriptions?), and the confirmed `protocolVersion`.
+The response mirrors it: `serverInfo`, the server's `capabilities`, and the
+confirmed `protocolVersion`.
 
-## How scala-mcp runs the flow
+## One step: the builder
 
-Both transports give you two entry points, depending on how much control
-you want.
-
-### The builder: one step
-
-`StdioMcpClient.builder` and `StreamableHttpMcpClient.builder` wrap
-"open transport + initialize + initialized" into a single
-`Resource[F, McpClient[F]]`:
+`StdioMcpClient.builder` and `StreamableHttpMcpClient.builder` wrap all
+three phases into a single `Resource[F, McpClient[F]]`:
 
 ```scala
 StdioMcpClient
   .builder[IO]
   .withCommand("./my-server-binary")
   .withInfo(Implementation("my-client", "0.1.0"))
-  .connect                     // Resource[IO, McpClient[IO]]
-  .use { client =>
-    client.listTools().flatMap(t => IO.println(s"${t.tools.size} tool(s)"))
-  }
+  .connect
+  .use(client => client.listTools().flatMap(t => IO.println(t.tools.size)))
 ```
 
-By the time `.use` runs, the handshake is done. That's why
-`McpClient[F]` exposes the negotiated values as plain fields — no effects,
-no `Option`s:
+By the time `.use` runs the handshake is done, so `McpClient` exposes the
+negotiated values as plain fields — no effects, no `Option`s:
 
 ```scala
 client.serverInfo          // Implementation(name, version)
@@ -721,13 +614,10 @@ client.serverCapabilities  // ServerCapabilities
 client.protocolVersion     // String
 ```
 
-The existence of an `McpClient` is proof the handshake succeeded.
+## Two steps: the low-level entry point
 
-### The low-level entry point: two steps
-
-`StdioMcpClient.fromStreams` and
-`StreamableHttpMcpClient.fromHttpClient` stop after phase 1. They return
-an `UninitializedMcpClient[F]`, and you run the handshake yourself:
+`StdioMcpClient.fromStreams` and `StreamableHttpMcpClient.fromHttpClient`
+stop after phase 1 and return an `UninitializedMcpClient[F]`:
 
 ```scala
 def initialize(
@@ -737,61 +627,40 @@ def initialize(
 ): F[McpClient[F]]
 ```
 
-`initialize` sends the request, decodes the response, sends
-`notifications/initialized`, and yields the typed client. Use this route
-when you spawned the process yourself, when you're testing over in-memory
-byte streams, or when you need to time the handshake precisely. Call it
-once — the spec allows one `initialize` per session.
+Use this when you spawned the process yourself, you're testing over
+in-memory streams, or you need to time the handshake. Call it once.
 
 ## Transport differences
 
-The three phases are the same on both transports, but the mechanics differ.
+**Stdio** — messages are newline-delimited JSON over the child's
+stdin/stdout. Releasing the `Resource` signals EOF on its stdin, ending the
+session.
 
-### Stdio
+**Streamable HTTP** —
 
-- Phase 1 spawns the server process; messages are newline-delimited JSON
-  over its stdin/stdout.
-- Releasing the client `Resource` signals EOF on the child's stdin and
-  stops the message-reader fiber, which is how a stdio session ends.
-
-### Streamable HTTP
-
-- Every request is a `POST` to the single MCP endpoint (e.g.
+- Every request is a `POST` to the MCP endpoint (e.g.
   `http://localhost:8080/mcp`).
-- The server assigns a session in its `initialize` response via the
-  `Mcp-Session-Id` header. The client captures it and sends it on every
-  subsequent request — this is what ties your `tools/call` to the state
-  created at initialize time.
-- The builder also opens an SSE `GET` on the same endpoint — SSE
-  (Server-Sent Events) is an HTTP response the server keeps open and
-  streams messages down — so the server can push notifications and
-  server-initiated requests. Turn this off with `.withSse(false)` if you
-  only need request/response.
-- Releasing the client `Resource` sends an HTTP `DELETE` to the endpoint,
-  which tells the server to free the session's state.
+- The server assigns a session via the `Mcp-Session-Id` header on the
+  `initialize` response; the client sends it on every later request.
+- The builder also opens an SSE `GET` on the same endpoint for server-push
+  traffic. Disable with `.withSse(false)`.
+- Releasing the `Resource` sends a `DELETE`, freeing server-side session
+  state.
 
-## When connecting fails
+## Failures
 
-- A JSON-RPC error in response to `initialize` (wrong endpoint, server
-  rejected the protocol version) raises
-  `ClientSession.InitializeFailedException`, carrying the error code and
-  message.
-- A response that doesn't decode as an `initialize` result (you pointed
-  the client at something that isn't an MCP server) also raises
-  `InitializeFailedException`, with the decode failure attached.
-- With the builder, either failure happens during `Resource` acquisition,
-  so `.use` never runs and the `Resource` still closes the transport.
-
-After a successful connect, failures from individual calls surface as
-`ClientSession.McpRemoteException` (the server returned a JSON-RPC error)
-or `ClientSession.McpDecodeException` (the server returned JSON that
-didn't match the protocol shape).
+- A JSON-RPC error or undecodable `initialize` response raises
+  `ClientSession.InitializeFailedException` during `Resource` acquisition —
+  `.use` never runs.
+- After connect: `McpRemoteException` (the server returned a JSON-RPC
+  error) or `McpDecodeException` (the response didn't match the protocol
+  shape).
 
 ## See also
 
-- [Client construction](https://andimiller.github.io/scala-mcp/clients/client-construction.html) — full builder API for both transports
-- [Client handlers](https://andimiller.github.io/scala-mcp/clients/client-handlers.html) — handling server-initiated requests, and the capabilities to advertise for them
-- [Examples → CLI client](https://andimiller.github.io/scala-mcp/examples/cli-client.html) — a runnable REPL over either transport
+- [Client construction](https://andimiller.github.io/scala-mcp/clients/client-construction.html) — full builder API
+- [Client handlers](https://andimiller.github.io/scala-mcp/clients/client-handlers.html) — server-initiated requests
+- [Examples → CLI client](https://andimiller.github.io/scala-mcp/examples/cli-client.html) — runnable REPL
 
 :::
 ::::
@@ -1084,98 +953,69 @@ origin), giving it a free "export as OpenAPI" affordance.
 
 ## Summary
 
-Add a standard endpoint to the streamable HTTP transport that returns an
-OpenAPI 3.1 document (the standard machine-readable description format for
-HTTP APIs) describing the server's tools. The endpoint is on by default in
-both `McpHttp.basic` and `McpHttp.streaming`, requires no MCP session, and
-one builder call turns it off.
+Serve an OpenAPI 3.1 document describing the server's tools, on by default
+in `McpHttp.basic` and `McpHttp.streaming`. No MCP session required; one
+builder call turns it off.
 
 ## Motivation
 
-Today the only way to find out what tools a server exposes is to speak MCP:
-open a session, run the `initialize` handshake, then call `tools/list`.
-That shuts out a large ecosystem of tooling that already understands
-OpenAPI:
+Today, discovering a server's tools means speaking MCP: session, handshake,
+`tools/list`. An `openapi.json` opens the tools to `curl`, browsers, docs
+UIs, gateways, and client generators. It's also the existing
+[OpenAPI MCP Proxy](https://andimiller.github.io/scala-mcp/tools/openapi-mcp-proxy.html)
+bridge in the other direction — an emitted spec fed back through the proxy
+reproduces the same tools.
 
-- **Discovery without a handshake** — a `curl` or a browser tab can answer
-  "what does this server do?" No JSON-RPC client needed.
-- **Existing OpenAPI tooling** — docs UIs, API gateways,
-  client generators, and contract-testing tools all consume
-  `openapi.json` directly.
-- **Symmetry with what we already ship** — the
-  [OpenAPI MCP Proxy](https://andimiller.github.io/scala-mcp/tools/openapi-mcp-proxy.html)
-  turns an OpenAPI spec into MCP tools. This endpoint is the same bridge in
-  the other direction, and closes a round trip: a spec emitted by a
-  scala-mcp server can be fed back through the proxy to reproduce the same
-  tools.
-
-Everything needed already exists in the codebase: `ToolDefinition` carries
-its input and output schemas as JSON Schema (`inputSchema: Json`,
-`outputSchema: Option[Json]`), and the `mcp-openapi` module already depends
-on sttp's `openapi-model` for the OpenAPI document type.
+The pieces exist: `ToolDefinition` already carries JSON Schema
+(`inputSchema: Json`, `outputSchema: Option[Json]`), and `mcp-openapi`
+already depends on sttp's `openapi-model`.
 
 ## Goals
 
-- One `GET` endpoint, JSON response, served by default on both HTTP builders.
-- Accurate schemas: the spec contains exactly what `tools/list` reports.
-- Respect per-user tool visibility on authenticated servers.
+- One `GET` endpoint, on by default on both HTTP builders.
+- The spec contains exactly what `tools/list` reports, per-user visibility
+  included.
 - No new third-party dependencies.
 
 ## Non-goals
 
-- **A REST bridge.** The spec documents the tools; it does not add
-  REST-style `POST /mcp/tools/{name}` routes that actually execute them.
-  An extension on each path (see below) tells readers that calls go over
-  JSON-RPC. A bridge could be a follow-up RFC.
-- **Resources and prompts.** Tools map cleanly onto OpenAPI operations;
-  resources and prompts don't. They stay out of scope.
-- **OpenAPI 3.0 output.** See "Why 3.1" below.
+- **A REST bridge.** The spec documents tools; it doesn't add routes that
+  execute them. An extension on each path says calls go over JSON-RPC.
+- **Resources and prompts** — they don't map onto OpenAPI operations.
+- **OpenAPI 3.0 output** — see "Why 3.1".
 
-## Proposed design
+## Design
 
-### The endpoint
+### Endpoint
 
-```
-GET /mcp/openapi.json
-```
-
-- Lives under the same `/mcp` prefix as the transport's existing
-  `POST`/`GET`/`DELETE` routes, so it inherits any router mount point and
-  middleware unchanged.
-- Returns `200 OK` with `Content-Type: application/json`.
-- Needs no `Mcp-Session-Id` — it's a plain HTTP GET, usable before any
-  session exists.
+`GET /mcp/openapi.json` — beside the transport's existing
+`POST`/`GET`/`DELETE` routes, so it inherits mount point and middleware.
+Plain HTTP, no `Mcp-Session-Id`.
 
 ### Document shape
 
-One OpenAPI 3.1 document. `info` comes from the server's name and version
-(the same `Implementation` sent in the `initialize` response). Each tool
-becomes one path item:
+`info` comes from the server's name and version. Each tool becomes one path
+item:
 
 | MCP tool field | OpenAPI location |
 |----------------|------------------|
 | `name` | path (`/mcp/tools/{name}`) and `operationId` |
-| `title` | operation `summary` |
-| `description` | operation `description` |
-| `inputSchema` | `requestBody` → `application/json` schema |
-| `outputSchema` | `200` response → `application/json` schema |
-| `annotations` (read-only hint etc.) | `x-mcp-annotations` extension |
+| `title` | `summary` |
+| `description` | `description` |
+| `inputSchema` | `requestBody` schema |
+| `outputSchema` | `200` response schema |
+| `annotations` | `x-mcp-annotations` extension |
 
-Tools with no `outputSchema` get a `200` response with the generic MCP
-content-result schema (text/image/resource content items). The spec defines
-that schema once in `components/schemas` and references it from each such
-response.
+Tools without an `outputSchema` reference a generic MCP content-result
+schema defined once in `components/schemas`.
 
-Two extensions make the document honest about what it describes:
+Two extensions keep the document honest:
 
 - Top level: `"x-mcp": { "endpoint": "/mcp", "protocolVersion": "2025-11-25" }`
-  — where the real JSON-RPC endpoint is and which MCP version it speaks.
-- Per operation: `"x-mcp-transport": "json-rpc"` — the path is a
-  description of a tool, not a callable REST route.
+- Per operation: `"x-mcp-transport": "json-rpc"` — the path describes a
+  tool, not a callable REST route.
 
-### Example
-
-For the quick-start `greet` tool:
+### Example (the quick-start `greet` tool)
 
 ```json
 {
@@ -1220,106 +1060,78 @@ For the quick-start `greet` tool:
 }
 ```
 
-### Why OpenAPI 3.1
+### Why 3.1
 
-MCP tool schemas are JSON Schema, produced by `derives JsonSchema`.
-OpenAPI 3.1 uses standard JSON Schema natively, so `inputSchema` and
-`outputSchema` embed word-for-word — no conversion, no loss. OpenAPI 3.0
-has its own schema dialect and would need a rewrite that loses information
-(no `const`, different `nullable` handling). Emitting 3.1 means the
-endpoint copies out schemas the server already holds, unchanged.
+MCP tool schemas are JSON Schema. OpenAPI 3.1 embeds JSON Schema natively,
+so schemas copy in unchanged; 3.0 has its own dialect and would need a
+rewrite that loses information (`const`, `nullable`).
 
 ### Builder API
-
-On by default, per builder:
 
 ```scala
 McpHttp.basic[IO]
   .name("my-server").version("1.0.0")
   .withTool(greetTool)
-  .withOpenApiSpec(false)   // opt out; default is true
+  .withOpenApiSpec(false)   // opt out; default true
   .serve
 ```
 
-`McpHttpConfig` gains a matching `openApiSpecEnabled: Boolean = true` for
-the `serve*` convenience methods, alongside the existing
-`explorerEnabled` flag.
+`McpHttpConfig` gains `openApiSpecEnabled: Boolean = true`, beside
+`explorerEnabled`.
 
-### Authentication and per-user tools
+### Auth and per-user tools
 
-The streaming builder complicates "the server's tools" in two ways, and the
-endpoint handles both:
+- **`.authenticated[U]`** — the endpoint runs the same `extract` on the
+  `GET`; no user gets the configured `onUnauthorized`. The spec never leaks
+  schemas past the auth the JSON-RPC endpoint enforces.
+- **`.withToolIf` / `.withToolIfF`** — the endpoint evaluates the
+  predicates against the extracted user, so each user's spec matches their
+  own `tools/list`.
 
-1. **`.authenticated[U]`** — the spec endpoint runs the same `extract`
-   function on the incoming `GET`. When `extract` finds no user, the
-   endpoint replies with the configured `onUnauthorized` response. The spec
-   never leaks tool schemas past the auth the JSON-RPC endpoint enforces.
-2. **`.withToolIf` / `.withToolIfF`** — the endpoint evaluates the
-   visibility predicates against the extracted user, exactly as the server
-   does when a session starts. Different users can receive different specs,
-   matching what their own `tools/list` would return.
+Limitation: session factories can register tools dynamically; the spec
+shows statically registered tools only.
 
-Servers built from a session factory (`StdioTransport`-style
-`ctx => F[Server[F]]` wiring) can register tools dynamically per session;
-the spec reflects the statically registered tools only. This RFC documents
-that limitation rather than solving it.
+### Implementation
 
-### Implementation sketch
-
-- **`mcp-openapi`** gains the converter — the natural home, as the inverse
-  of the existing `OpenApiOperation`, which converts OpenAPI operations to
-  `ToolDefinition`s:
+- `mcp-openapi` gains the converter — the inverse of the existing
+  `OpenApiOperation`:
 
   ```scala
   object ToolSpec:
     def toOpenApi(info: Implementation, tools: List[ToolDefinition]): OpenAPI
   ```
 
-  Built on the `sttp.apispec.openapi` types already on this module's
-  classpath, and rendered to JSON with `openapi-circe`.
-
-- **`mcp-http4s`** adds a module dependency on `mcp-openapi` (platforms are
-  compatible: openapi builds for JVM/JS/Native, http4s for JVM/JS) and one
-  route next to the existing three in `StreamableHttpTransport`:
+- `mcp-http4s` adds a module dependency on `mcp-openapi` (platforms
+  compatible) and one route in `StreamableHttpTransport`:
 
   ```scala
   case GET -> Root / "mcp" / "openapi.json" => Ok(spec)
   ```
 
-- The builder assembles the document once at `.serve` time and caches it,
-  since the tool list on an unauthenticated server never changes. A server
-  with visibility predicates rebuilds the document on each request, since
-  the answer depends on the caller.
+- The builder assembles the document once at `.serve` time and caches it;
+  servers with visibility predicates rebuild per request.
 
 ### Testing
 
-- Golden tests via `mcp-golden-munit`: snapshot the emitted spec for the
-  example servers, so schema-derivation changes show up as reviewable
-  diffs.
-- Round-trip test: feed the emitted spec to `OpenApiOperation.build` and
-  assert the reconstructed `ToolDefinition`s match the originals in name,
-  description, and input schema.
+- Golden snapshots of the example servers' specs via `mcp-golden-munit`.
+- Round trip: feed the emitted spec to `OpenApiOperation.build`, assert the
+  rebuilt `ToolDefinition`s match.
 
-## Alternatives considered
+## Alternatives rejected
 
-- **`GET /mcp` with content negotiation** — overloads a path the
-  transport already uses for its server-push stream; a typo in the
-  `Accept` header would silently return the wrong thing. Rejected.
-- **`/.well-known/mcp-openapi.json`** — well-known URIs must sit at the
-  server root, which breaks when you mount the MCP routes under a prefix,
-  and the name would need registering with IANA. Rejected.
-- **Serving the spec as an MCP resource instead** — keeps it inside the
-  protocol, but the whole point is reaching consumers that don't speak
-  MCP. Adding it later as well would be cheap.
+- **`GET /mcp` with content negotiation** — that path already serves the
+  SSE stream; an `Accept` typo silently returns the wrong thing.
+- **`/.well-known/mcp-openapi.json`** — breaks under a mount prefix, and
+  the name needs registering with IANA.
+- **An MCP resource** — the point is consumers that don't speak MCP. Cheap
+  to add later as well.
 
 ## Open questions
 
-1. Should the Explorer UI link to (or render) the spec? It already has the
-   tool list over MCP, so a link would be a convenience only.
-2. Should `x-mcp-annotations` be flattened into individual extensions
-   (`x-mcp-read-only: true`) for easier gateway filtering?
-3. Is a YAML variant (`/mcp/openapi.yaml`) worth the extra dependency, or
-   do we leave conversion to the consumer?
+1. Should the Explorer UI link to the spec?
+2. Flatten `x-mcp-annotations` into per-field extensions
+   (`x-mcp-read-only: true`) for gateway filtering?
+3. Is `/mcp/openapi.yaml` worth a YAML dependency?
 
 :::
 ::::
