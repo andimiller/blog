@@ -6,9 +6,14 @@ import           Hakyll.Core.Compiler (unsafeCompiler)
 import           Hakyll.Web.Sass (sassCompiler)
 import           Hakyll.Web.Tags (buildTags, tagsRules)
 import qualified Text.Pandoc.Filter.Plot as Plot (plotFilter, defaultConfiguration)
-import           Text.Pandoc.Definition (Pandoc, Format)
+import           Text.Pandoc.Definition (Pandoc, Format, Inline(Image), Block(CodeBlock, RawBlock))
 import           Text.Pandoc (WriterOptions, ReaderOptions, readerExtensions, writeJSON, readJSON, runPure)
 import           Text.Pandoc.Extensions (enableExtension, Extension( Ext_fenced_divs ))
+import           Text.Pandoc.Walk (walk, walkM)
+import           System.Process (readProcessWithExitCode)
+import           System.Exit (ExitCode(..))
+import           System.IO (hPutStr, hPutStrLn, hClose, openTempFile, stderr)
+import           System.Directory (getTemporaryDirectory, removeFile)
 import qualified Data.Text as T
 import           Control.Monad ((>=>))
 import           Data.Time.Format (formatTime, defaultTimeLocale)
@@ -145,7 +150,42 @@ transformer script reader_opts writer_opts pandoc =
        return result
 --------------------------------------------------------------------------------
 customTransform :: Pandoc -> Compiler Pandoc
-customTransform p = unsafeCompiler (Plot.plotFilter Plot.defaultConfiguration (Just "SVG") p)
+customTransform p = do
+    p'' <- mermaidTransform p
+    p' <- unsafeCompiler (Plot.plotFilter Plot.defaultConfiguration (Just "SVG") p'')
+    -- plots are saved to plots/, but posts live in posts/, mark absolute so relativizeUrls fixes them
+    return $ walk fixPlotUrl p'
+  where
+    fixPlotUrl (Image attr alt (src, tit))
+        | "plots/" `T.isPrefixOf` src = Image attr alt ("/" <> src, tit)
+    fixPlotUrl x = x
+--------------------------------------------------------------------------------
+-- pandoc-plot's mermaid toolkit only renders PNGs, so shell out to mmdc for inline SVG
+mermaidTransform :: Pandoc -> Compiler Pandoc
+mermaidTransform = walkM render
+  where
+    render (CodeBlock attr code)
+        | "mermaid" `elem` attrClasses attr = unsafeCompiler (renderMermaid attr code)
+    render x = pure x
+    attrClasses (_, cs, _) = cs
+    renderMermaid attr code = do
+        -- mmdc <12 can't do stdin/stdout, so round-trip through temp files
+        tmp <- getTemporaryDirectory
+        (inF, inH) <- openTempFile tmp "diagram.mmd"
+        (outF, outH) <- openTempFile tmp "diagram.svg"
+        hPutStr inH (T.unpack code) >> hClose inH >> hClose outH
+        let ident = "mermaid-" ++ show (foldl (\h c -> h * 31 + fromEnum c) (0 :: Int) (T.unpack code))
+        (status, _, err) <- readProcessWithExitCode "mmdc"
+            ["-q", "-i", inF, "-o", outF, "-t", "dark", "-b", "transparent", "-I", ident] ""
+        svg <- if status == ExitSuccess then fmap Just (readFile outF) else return Nothing
+        mapM_ removeFile [inF, outF]
+        case svg of
+            Just out -> return $ RawBlock "html" (T.pack out)
+            Nothing -> do
+                hPutStrLn stderr ("mermaid rendering failed: " ++ err)
+                -- drop the class so pandoc-plot leaves the source alone instead of making a PNG
+                let (attrId, cs, kvs) = attr
+                return $ CodeBlock (attrId, filter (/= "mermaid") cs, kvs) code
 --------------------------------------------------------------------------------
 readerOptions :: ReaderOptions
 readerOptions = defaultHakyllReaderOptions { readerExtensions = enableExtension Ext_fenced_divs (readerExtensions defaultHakyllReaderOptions) }

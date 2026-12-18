@@ -170,7 +170,7 @@ compressed.windowStart
 // res2: Int = 0
 ```
 
-And the payoff, `(items, collected cells, window start, surprises, compressed bytes)` — the collected cells grow with `log(n)` while the compressed size stays roughly flat:
+And if we try using this, you'll see that even if we make some bigger sketches with more data in, they still all compress to around 1.1-1.2 KB:
 
 ```scala
 import squants.information._
